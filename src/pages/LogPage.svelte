@@ -3,6 +3,7 @@
   import { formatValue } from '../lib/glucose';
   import { computeStats, filterRange } from '../lib/stats';
   import { addDays, fmtRange, startOfDay } from '../lib/time';
+  import { isMobile } from '../lib/platform';
   import EntryPanel from '../components/EntryPanel.svelte';
   import ReadingList from '../components/ReadingList.svelte';
   import ReadingsChart from '../components/charts/ReadingsChart.svelte';
@@ -39,9 +40,11 @@
 </script>
 
 <div class="log">
-  <aside>
-    <EntryPanel />
-  </aside>
+  {#if !isMobile}
+    <aside class="comb">
+      <EntryPanel />
+    </aside>
+  {/if}
   <section class="feed">
     <div class="scroll">
       <header class="week">
@@ -84,24 +87,9 @@
     height: 100%;
   }
   aside {
-    position: relative;
-    background: var(--card);
     border-right: 1px solid var(--line);
     min-height: 0;
     overflow: auto;
-  }
-  aside::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='31.18' height='54' viewBox='0 0 31.18 54'%3E%3Cpath d='M15.59 0L31.18 9V27L15.59 36L0 27V9ZM15.59 36V54' fill='none' stroke='%23d9a441' stroke-width='1'/%3E%3C/svg%3E");
-    background-size: 31.18px 54px;
-    background-position: -8px -10px;
-    opacity: var(--mesh-opacity);
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 30%, transparent 78%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 30%, transparent 78%);
   }
   .feed {
     min-width: 0;
@@ -165,24 +153,14 @@
     }
   }
   :global(.app.mobile) .log {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  :global(.app.mobile) aside {
-    flex: none;
-    overflow: visible;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+    display: block;
   }
   :global(.app.mobile) .feed {
-    flex: none;
+    height: 100%;
   }
   :global(.app.mobile) .scroll {
-    height: auto;
-    overflow: visible;
     padding: 16px 16px 28px;
+    -webkit-overflow-scrolling: touch;
   }
   :global(.app.mobile) .week {
     margin-bottom: 4px;

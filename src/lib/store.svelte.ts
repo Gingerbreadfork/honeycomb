@@ -13,6 +13,7 @@ import {
   writeText,
   win,
   isTauri,
+  isMobile,
   type AppPaths,
   type UpdateProgress,
 } from './platform';
@@ -25,7 +26,10 @@ import { dayKey, setHour12, systemHour12 } from './time';
 import { isNewer, latestRelease, type Release } from './update';
 import { openLink } from './platform';
 
-export type Page = 'log' | 'trends' | 'report';
+export type Page = 'new' | 'log' | 'trends' | 'report';
+/** The page the app opens on. Phones get a page of their own for adding a reading. */
+export const HOME: Page = isMobile ? 'new' : 'log';
+
 export type Theme = 'system' | 'light' | 'dark';
 export type Clock = 'system' | '12h' | '24h';
 
@@ -115,7 +119,7 @@ export class Store {
   rows = $state.raw<Reading[]>([]);
   readings = $derived(this.rows.filter((r) => !r.deleted));
   sync = new SyncState();
-  page = $state<Page>('log');
+  page = $state<Page>(HOME);
   ready = $state(false);
   startError = $state<string | null>(null);
   loadError = $state<string | null>(null);

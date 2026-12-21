@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
 
   const tabs: { id: Page; label: string; icon: string }[] = [
+    { id: 'new', label: 'New', icon: 'plus' },
     { id: 'log', label: 'Log', icon: 'log' },
     { id: 'trends', label: 'Trends', icon: 'trends' },
     { id: 'report', label: 'Report', icon: 'report' },
@@ -26,7 +27,7 @@
   .tabs {
     flex: none;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     background: var(--card);
     border-top: 1px solid var(--line);
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom));

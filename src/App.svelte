@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from './lib/store.svelte';
+  import { app, HOME } from './lib/store.svelte';
   import { isDesktop, isMobile, isTauri, win, type ResizeDirection } from './lib/platform';
   import TabBar from './components/TabBar.svelte';
   import TitleBar from './components/TitleBar.svelte';
@@ -9,6 +9,7 @@
   import ImportDialog from './components/ImportDialog.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import EditReading from './components/EditReading.svelte';
+  import NewPage from './pages/NewPage.svelte';
   import LogPage from './pages/LogPage.svelte';
   import TrendsPage from './pages/TrendsPage.svelte';
   import ReportPage from './pages/ReportPage.svelte';
@@ -37,8 +38,8 @@
         app.settingsOpen = false;
         return true;
       }
-      if (app.page !== 'log') {
-        app.page = 'log';
+      if (app.page !== HOME) {
+        app.page = HOME;
         return true;
       }
       return false;
@@ -107,7 +108,9 @@
     {:else if app.ready}
       {#key app.page}
         <div class="page">
-          {#if app.page === 'log'}
+          {#if app.page === 'new'}
+            <NewPage />
+          {:else if app.page === 'log'}
             <LogPage />
           {:else if app.page === 'trends'}
             <TrendsPage />

@@ -1,16 +1,19 @@
+<script lang="ts" module>
+  import type { Context as ReadingContext } from '../lib/glucose';
+
+  // Kept outside the component so a half-typed reading survives a switch to another page.
+  const draft = $state({ text: '', context: '' as ReadingContext, note: '', pinnedTime: null as Date | null });
+</script>
+
 <script lang="ts">
   import { app } from '../lib/store.svelte';
-  import { formatValue, inputHint, parseInput, STATUS_LABEL, statusOf, toneOf, type Context } from '../lib/glucose';
+  import { formatValue, inputHint, parseInput, STATUS_LABEL, statusOf, toneOf } from '../lib/glucose';
   import { fmtDateTime } from '../lib/time';
   import TimePicker from './TimePicker.svelte';
   import ContextPicker from './ContextPicker.svelte';
   import Icon from './Icon.svelte';
   import { isMobile } from '../lib/platform';
 
-  let text = $state('');
-  let context = $state<Context>('');
-  let note = $state('');
-  let pinnedTime = $state<Date | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let noteEl = $state<HTMLTextAreaElement | null>(null);
   let mirrorWidth = $state(0);
@@ -18,10 +21,10 @@
   let shake = $state(false);
 
   const unit = $derived(app.settings.unit);
-  const mmol = $derived(parseInput(text, unit));
-  const hint = $derived(inputHint(text, unit));
+  const mmol = $derived(parseInput(draft.text, unit));
+  const hint = $derived(inputHint(draft.text, unit));
   const status = $derived(mmol === null ? null : statusOf(mmol, app.settings.targets, unit));
-  const time = $derived(pinnedTime ?? app.now);
+  const time = $derived(draft.pinnedTime ?? app.now);
   const placeholder = $derived(unit === 'mmol/L' ? '0.0' : '0');
   const last = $derived(app.readings.length ? app.readings[app.readings.length - 1] : null);
   const lastStatus = $derived(last ? statusOf(last.mmol, app.settings.targets, unit) : null);
@@ -33,21 +36,21 @@
       input?.focus();
       return;
     }
-    app.add({ time: pinnedTime ?? new Date(), mmol, context, note: note.trim() });
+    app.add({ time: draft.pinnedTime ?? new Date(), mmol, context: draft.context, note: draft.note.trim() });
     saved = true;
     setTimeout(() => (saved = false), 1300);
-    text = '';
-    context = '';
-    note = '';
-    pinnedTime = null;
+    draft.text = '';
+    draft.context = '';
+    draft.note = '';
+    draft.pinnedTime = null;
     if (noteEl) noteEl.style.height = 'auto';
     input?.focus();
   }
 
   function onInput(e: Event): void {
     const el = e.currentTarget as HTMLInputElement;
-    text = el.value.replace(/[^\d.,]/g, '').slice(0, 5);
-    el.value = text;
+    draft.text = el.value.replace(/[^\d.,]/g, '').slice(0, 5);
+    el.value = draft.text;
   }
 
   function onValueKey(e: KeyboardEvent): void {
@@ -55,7 +58,7 @@
       e.preventDefault();
       save();
     } else if (e.key === 'Escape') {
-      text = '';
+      draft.text = '';
     }
   }
 
@@ -71,6 +74,7 @@
       node.style.height = 'auto';
       node.style.height = `${node.scrollHeight}px`;
     };
+    fit();
     node.addEventListener('input', fit);
     return () => node.removeEventListener('input', fit);
   }
@@ -91,10 +95,10 @@
 
   <div class="hero" class:shake>
     <div class="value">
-      <span class="mirror" aria-hidden="true" bind:clientWidth={mirrorWidth}>{text || placeholder}</span>
+      <span class="mirror" aria-hidden="true" bind:clientWidth={mirrorWidth}>{draft.text || placeholder}</span>
       <input
         bind:this={input}
-        value={text}
+        value={draft.text}
         oninput={onInput}
         onkeydown={onValueKey}
         inputmode="decimal"
@@ -121,17 +125,17 @@
   </div>
 
   <div class="row">
-    <TimePicker value={time} pinned={pinnedTime !== null} onchange={(d) => (pinnedTime = d)} />
+    <TimePicker value={time} pinned={draft.pinnedTime !== null} onchange={(d) => (draft.pinnedTime = d)} />
   </div>
 
-  <ContextPicker bind:value={context} />
+  <ContextPicker bind:value={draft.context} />
 
   <textarea
     class="note"
     rows="1"
     placeholder="Add a note"
     bind:this={noteEl}
-    bind:value={note}
+    bind:value={draft.note}
     onkeydown={onNoteKey}
     {@attach autogrow}
   ></textarea>
@@ -341,6 +345,7 @@
     padding: 14px 16px 18px;
     gap: 14px;
     height: auto;
+    min-height: 100%;
   }
   :global(.app.mobile) h2 {
     font-size: 17px;
@@ -362,7 +367,7 @@
     height: 46px;
   }
   :global(.app.mobile) .last {
-    display: none;
+    display: block;
   }
   @keyframes shake {
     10%,
