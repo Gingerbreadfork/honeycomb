@@ -75,6 +75,15 @@
   </screenshots>
 
   <releases>
+    <release version="0.5.3" date="2026-12-22">
+      <description>
+        <p>
+          The Trends charts are easier to read on a phone over long periods. Crowded readings are
+          drawn smaller with lows and highs on top, the daily average gains a smoothed line, and a
+          tap or a sideways drag shows the value under your finger.
+        </p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-12-21">
       <description>
         <p>
