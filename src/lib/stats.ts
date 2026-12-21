@@ -112,12 +112,15 @@ export interface Bucket {
   total: number;
 }
 
-/** Splits a span into day or week buckets with time-in-range counts. */
-export function tirBuckets(readings: Reading[], targets: Targets, unit: Unit, from: Date, to: Date, byWeek: boolean): Bucket[] {
+export type BucketSize = 'day' | 'week' | 'month';
+
+/** Splits a span into day, week or calendar month buckets with time-in-range counts. */
+export function tirBuckets(readings: Reading[], targets: Targets, unit: Unit, from: Date, to: Date, size: BucketSize): Bucket[] {
   const buckets: Bucket[] = [];
   let cursor = startOfDay(from);
   while (cursor < to) {
-    const end = addDays(cursor, byWeek ? 7 : 1);
+    const end =
+      size === 'month' ? new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1) : addDays(cursor, size === 'week' ? 7 : 1);
     buckets.push({ start: cursor, end, label: '', counts: { low: 0, inRange: 0, high: 0 }, total: 0 });
     cursor = end;
   }
@@ -164,9 +167,38 @@ export function dailyAverages(readings: Reading[], from: Date, to: Date): DayAve
   return days;
 }
 
+/**
+ * Mean of the daily averages in a window of `window` days centred on each day, so every day weighs the same.
+ * Null where fewer than `min` days in the window have readings.
+ */
+export function rollingMean(days: DayAverage[], window = 7, min = 3): (number | null)[] {
+  const half = Math.floor(window / 2);
+  return days.map((_, i) => {
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - half); j <= Math.min(days.length - 1, i + half); j++) {
+      const v = days[j].mean;
+      if (v === null) continue;
+      sum += v;
+      n++;
+    }
+    return n >= min ? sum / n : null;
+  });
+}
+
 export function median(values: number[]): number | null {
   if (!values.length) return null;
   const s = [...values].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/** The q-th quantile, 0 to 1, interpolating between the two nearest values. */
+export function quantile(values: number[], q: number): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const at = (s.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return s[lo] + (s[hi] - s[lo]) * (at - lo);
 }

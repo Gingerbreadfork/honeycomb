@@ -11,7 +11,8 @@
     type Targets,
     type Unit,
   } from '../../lib/glucose';
-  import { hexPath, linear, ticks } from '../../lib/scale';
+  import { chartPointer, pinnedLeft } from '../../lib/chartPointer';
+  import { hexPath, linear, markerRadius, ticks } from '../../lib/scale';
   import { addDays, fmtDateTime, fmtShortDate, fmtWeekday, startOfDay } from '../../lib/time';
 
   let {
@@ -36,6 +37,8 @@
 
   let width = $state(640);
   let hover = $state<number | null>(null);
+  let touch = $state(false);
+  let tipW = $state(160);
 
   const m = $derived({ top: 12, right: 14, bottom: compact ? 24 : 28, left: 40 });
   const innerW = $derived(Math.max(10, width - m.left - m.right));
@@ -75,8 +78,17 @@
     readings.map((r, i) => ({ i, r, px: x(r.time.getTime()), py: y(r.mmol), tone: toneOf(statusOf(r.mmol, targets, unit)) })),
   );
 
+  const size = $derived(markerRadius(innerW, readings.length));
+  const dense = $derived(size < 4);
+  // Lows and highs are drawn last and a little larger so a crowd of in-range readings cannot hide them.
+  const ordered = $derived([...points.filter((p) => p.tone === 'in'), ...points.filter((p) => p.tone !== 'in')]);
+  const sizeOf = (tone: string): number => (dense && tone !== 'in' ? size + 1 : size);
+  // Past this density the joining line only scribbles between neighbouring days.
+  const showLine = $derived(innerW / Math.max(1, readings.length) >= 3);
+
   const paths = $derived.by(() => {
     const out: string[] = [];
+    if (!showLine) return out;
     let cur: string[] = [];
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
@@ -95,15 +107,18 @@
   const hovered = $derived(hover === null ? null : (points[hover] ?? null));
   const tipLeft = $derived(hovered ? hovered.px > width * 0.6 : false);
 
-  function onmove(e: PointerEvent): void {
-    if (!interactive || !points.length) return;
+  function pick(e: PointerEvent): void {
+    if (!points.length) return;
+    touch = e.pointerType === 'touch';
     const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+    // A finger dragging along the chart moves through time, whatever its height.
+    const wy = touch ? 0 : 1;
     let best = -1;
     let bestD = Infinity;
     for (const p of points) {
-      const d = (p.px - px) ** 2 + ((p.py - py) / 2) ** 2;
+      const d = (p.px - px) ** 2 + wy * ((p.py - py) / 2) ** 2;
       if (d < bestD) {
         bestD = d;
         best = p.i;
@@ -116,6 +131,7 @@
     if (!interactive || !points.length) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
+      touch = false;
       const d = e.key === 'ArrowRight' ? 1 : -1;
       hover = hover === null ? (d > 0 ? 0 : points.length - 1) : Math.max(0, Math.min(points.length - 1, hover + d));
     } else if (e.key === 'Escape') hover = null;
@@ -131,8 +147,8 @@
     role={interactive ? 'application' : 'img'}
     aria-label="Readings over time"
     tabindex={interactive ? 0 : undefined}
-    onpointermove={onmove}
-    onpointerleave={() => (hover = null)}
+    class:interactive
+    {@attach interactive && chartPointer({ pick, clear: () => (hover = null) })}
     onkeydown={onkey}
     onblur={() => (hover = null)}
   >
@@ -155,9 +171,14 @@
       <path class="line" {d} />
     {/each}
 
-    {#each points as p (p.r.id)}
-      <path class="pt {p.tone}" d={hexPath(p.px, p.py, hover === p.i ? 7 : 5)} />
-    {/each}
+    <g class:dense>
+      {#each ordered as p (p.r.id)}
+        <path class="pt {p.tone}" d={hexPath(p.px, p.py, sizeOf(p.tone))} />
+      {/each}
+    </g>
+    {#if hovered}
+      <path class="pt {hovered.tone}" d={hexPath(hovered.px, hovered.py, sizeOf(hovered.tone) + 2)} />
+    {/if}
 
     {#if !readings.length}
       <text class="empty" x={m.left + innerW / 2} y={m.top + innerH / 2} text-anchor="middle" dominant-baseline="middle">
@@ -167,7 +188,14 @@
   </svg>
 
   {#if hovered && interactive}
-    <div class="tip" class:left={tipLeft} style:left="{hovered.px}px" style:top="{hovered.py}px">
+    <div
+      class="tip"
+      class:left={tipLeft && !touch}
+      class:pinned={touch}
+      bind:clientWidth={tipW}
+      style:left="{touch ? pinnedLeft(hovered.px, tipW, width) : hovered.px}px"
+      style:top="{touch ? m.top : hovered.py}px"
+    >
       <div class="tip-value">{formatValue(hovered.r.mmol, unit)} <span>{unit}</span></div>
       <div class="tip-row"><span class="dot {hovered.tone}"></span>{STATUS_LABEL[statusOf(hovered.r.mmol, targets, unit)]}</div>
       <div class="tip-muted">{fmtDateTime(hovered.r.time)}</div>
@@ -200,6 +228,9 @@
       height: auto;
       max-height: 70mm;
     }
+  }
+  svg.interactive {
+    touch-action: pan-y;
   }
   svg:focus-visible {
     outline: 2px solid var(--focus);
@@ -237,6 +268,12 @@
     stroke-width: 2;
     stroke-linejoin: round;
   }
+  .dense .pt {
+    stroke-width: 1;
+  }
+  .dense .pt.in {
+    opacity: 0.75;
+  }
   .pt.in {
     fill: var(--in);
   }
@@ -269,6 +306,10 @@
   }
   .tip.left {
     transform: translate(calc(-100% - 14px), -50%);
+  }
+  .tip.pinned {
+    max-width: 100%;
+    transform: translateY(calc(-100% - 6px));
   }
   .tip-value {
     font-size: 16px;

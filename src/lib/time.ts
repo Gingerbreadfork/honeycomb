@@ -206,6 +206,10 @@ export function fmtShortDate(d: Date): string {
   return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(d);
 }
 
+export function fmtMonth(d: Date, withYear = false): string {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', year: withYear ? 'numeric' : undefined }).format(d);
+}
+
 export function fmtWeekday(d: Date): string {
   return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(d);
 }

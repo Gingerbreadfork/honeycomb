@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatValue, fromMmol, STATUS_LABEL, statusOf, toMmol, toneOf, type Targets, type Unit } from '../../lib/glucose';
+  import { chartPointer, pinnedLeft } from '../../lib/chartPointer';
   import { hexPath, linear, ticks } from '../../lib/scale';
   import type { DayAverage } from '../../lib/stats';
   import { addDays, fmtShortDate, fmtWeekday, startOfDay } from '../../lib/time';
@@ -11,17 +12,29 @@
     targets,
     unit,
     height = 240,
-  }: { days: DayAverage[]; from: Date; to: Date; targets: Targets; unit: Unit; height?: number } = $props();
+    trend = null,
+  }: {
+    days: DayAverage[];
+    from: Date;
+    to: Date;
+    targets: Targets;
+    unit: Unit;
+    height?: number;
+    /** An average over the `window` days around each day, drawn bold over the daily line. */
+    trend?: { window: number; values: (number | null)[] } | null;
+  } = $props();
 
   let width = $state(640);
   let hover = $state<number | null>(null);
+  let touch = $state(false);
+  let tipW = $state(160);
 
   const m = { top: 12, right: 14, bottom: 28, left: 40 };
   const innerW = $derived(Math.max(10, width - m.left - m.right));
   const innerH = $derived(height - m.top - m.bottom);
   const spanDays = $derived(Math.max(1, Math.round((to.getTime() - from.getTime()) / 864e5)));
   const slot = $derived(innerW / spanDays);
-  const showMarkers = $derived(slot >= 14);
+  const showMarkers = $derived(slot >= 14 && !trend);
 
   const yDomain = $derived.by((): [number, number] => {
     let lo = targets.low - 1.5;
@@ -80,11 +93,33 @@
     return { solid, bridged };
   });
 
+  const trendPath = $derived.by(() => {
+    let d = '';
+    let joined = false;
+    trend?.values.forEach((v, i) => {
+      if (v === null) {
+        joined = false;
+        return;
+      }
+      d += `${joined ? ' L' : ' M'}${points[i].px.toFixed(1)} ${y(v).toFixed(1)}`;
+      joined = true;
+    });
+    return d;
+  });
+
   const hovered = $derived(hover === null ? null : (points[hover] ?? null));
+  const hoveredTrend = $derived(hovered && trend ? (trend.values[hovered.i] ?? null) : null);
+  /** Where the hovered day sits: on the bold line when it has a value there, else on the daily line. */
+  const mark = $derived.by(() => {
+    if (!hovered) return null;
+    if (hoveredTrend !== null) return { y: y(hoveredTrend), tone: toneOf(statusOf(hoveredTrend, targets, unit)) };
+    return hovered.tone ? { y: hovered.py, tone: hovered.tone } : null;
+  });
   const tipLeft = $derived(hovered ? hovered.px > width * 0.6 : false);
 
-  function onmove(e: PointerEvent): void {
+  function pick(e: PointerEvent): void {
     if (!withData.length) return;
+    touch = e.pointerType === 'touch';
     const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
     const px = e.clientX - rect.left;
     hover = Math.max(0, Math.min(points.length - 1, Math.floor((px - m.left) / slot)));
@@ -94,6 +129,7 @@
     if (!withData.length) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
+      touch = false;
       const right = e.key === 'ArrowRight';
       const at = hover;
       let next: (typeof points)[number] | undefined;
@@ -119,8 +155,7 @@
     role="application"
     aria-label="Daily average over time"
     tabindex="0"
-    onpointermove={onmove}
-    onpointerleave={() => (hover = null)}
+    {@attach chartPointer({ pick, clear: () => (hover = null) })}
     onkeydown={onkey}
     onblur={() => (hover = null)}
   >
@@ -140,15 +175,21 @@
     {/if}
 
     {#if paths.bridged}
-      <path class="line bridged" d={paths.bridged} />
+      <path class="line bridged" class:daily={trend} d={paths.bridged} />
     {/if}
-    <path class="line" d={paths.solid} />
+    <path class="line" class:daily={trend} d={paths.solid} />
+    {#if trendPath}
+      <path class="line trend" d={trendPath} />
+    {/if}
 
-    {#each withData as p (p.d.start.getTime())}
-      {#if showMarkers || hover === p.i}
-        <path class="pt {p.tone}" d={hexPath(p.px, p.py, hover === p.i ? 7 : 5)} />
-      {/if}
-    {/each}
+    {#if showMarkers}
+      {#each withData as p (p.d.start.getTime())}
+        <path class="pt {p.tone}" d={hexPath(p.px, p.py, 5)} />
+      {/each}
+    {/if}
+    {#if hovered && mark}
+      <path class="pt {mark.tone}" d={hexPath(hovered.px, mark.y, 7)} />
+    {/if}
 
     {#if !withData.length}
       <text class="empty" x={m.left + innerW / 2} y={m.top + innerH / 2} text-anchor="middle" dominant-baseline="middle">
@@ -158,9 +199,29 @@
   </svg>
 
   {#if hovered}
-    <div class="tip" class:left={tipLeft} style:left="{hovered.px}px" style:top="{hovered.py}px">
+    <div
+      class="tip"
+      class:left={tipLeft && !touch}
+      class:pinned={touch}
+      bind:clientWidth={tipW}
+      style:left="{touch ? pinnedLeft(hovered.px, tipW, width) : hovered.px}px"
+      style:top="{touch ? m.top : (mark?.y ?? hovered.py)}px"
+    >
       <div class="tip-title">{fmtWeekday(hovered.d.start)} {fmtShortDate(hovered.d.start)}</div>
-      {#if hovered.d.mean !== null && hovered.tone}
+      {#if trend && hoveredTrend !== null}
+        <div class="tip-value">{formatValue(hoveredTrend, unit)} <span>{unit}</span></div>
+        <div class="tip-row">
+          <span class="dot {toneOf(statusOf(hoveredTrend, targets, unit))}"></span>{STATUS_LABEL[statusOf(hoveredTrend, targets, unit)]}
+        </div>
+        <div class="tip-muted">Average of the {trend.window} days around it</div>
+        <div class="tip-muted">
+          {#if hovered.d.mean !== null}
+            That day {formatValue(hovered.d.mean, unit)}, {hovered.d.count} reading{hovered.d.count === 1 ? '' : 's'}
+          {:else}
+            No readings that day
+          {/if}
+        </div>
+      {:else if hovered.d.mean !== null && hovered.tone}
         <div class="tip-value">{formatValue(hovered.d.mean, unit)} <span>{unit}</span></div>
         <div class="tip-row"><span class="dot {hovered.tone}"></span>{STATUS_LABEL[statusOf(hovered.d.mean, targets, unit)]}</div>
         <div class="tip-muted">
@@ -181,6 +242,7 @@
   svg {
     display: block;
     overflow: visible;
+    touch-action: pan-y;
   }
   svg:focus-visible {
     outline: 2px solid var(--focus);
@@ -213,10 +275,21 @@
     stroke-linejoin: round;
     stroke-linecap: round;
   }
+  .line.daily {
+    stroke: var(--ink-4);
+    stroke-width: 1.25;
+  }
+  .line.trend {
+    stroke-width: 2.5;
+  }
   .line.bridged {
     stroke: var(--ink-3);
     stroke-width: 1.5;
     stroke-dasharray: 2 5;
+  }
+  .line.bridged.daily {
+    stroke: var(--ink-4);
+    stroke-width: 1.25;
   }
   .pt {
     stroke: var(--paper);
@@ -255,6 +328,10 @@
   }
   .tip.left {
     transform: translate(calc(-100% - 14px), -50%);
+  }
+  .tip.pinned {
+    max-width: 100%;
+    transform: translateY(calc(-100% - 6px));
   }
   .tip-title {
     color: var(--ink-2);

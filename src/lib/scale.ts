@@ -27,6 +27,12 @@ export function ticks(min: number, max: number, count: number): number[] {
   return out;
 }
 
+/** Marker radius for `count` points spread across `width` pixels: full size when sparse, smaller as they crowd. */
+export function markerRadius(width: number, count: number): number {
+  if (!count) return 5;
+  return Math.max(2.5, Math.min(5, (width / count) * 1.2));
+}
+
 /** Pointy-top hexagon centred on (cx, cy) with circumradius r. */
 export function hexPath(cx: number, cy: number, r: number): string {
   const w = r * 0.8660254;

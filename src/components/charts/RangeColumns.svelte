@@ -1,11 +1,14 @@
 <script lang="ts">
-  import type { Bucket } from '../../lib/stats';
-  import { fmtShortDate, fmtWeekday } from '../../lib/time';
+  import { chartPointer, pinnedLeft } from '../../lib/chartPointer';
+  import type { Bucket, BucketSize } from '../../lib/stats';
+  import { fmtMonth, fmtShortDate, fmtWeekday } from '../../lib/time';
 
-  let { buckets, byWeek, height = 96 }: { buckets: Bucket[]; byWeek: boolean; height?: number } = $props();
+  let { buckets, size, height = 96 }: { buckets: Bucket[]; size: BucketSize; height?: number } = $props();
 
   let width = $state(640);
   let hover = $state<number | null>(null);
+  let touch = $state(false);
+  let tipW = $state(140);
 
   const m = { top: 6, bottom: 22 };
   const innerH = $derived(height - m.top - m.bottom);
@@ -32,26 +35,45 @@
     });
   }
 
-  function label(b: Bucket): string {
-    return byWeek ? fmtShortDate(b.start) : `${fmtWeekday(b.start)} ${b.start.getDate()}`;
+  function label(b: Bucket, i: number): string {
+    if (size === 'month') return fmtMonth(b.start, i === 0 || b.start.getMonth() === 0);
+    return size === 'week' ? fmtShortDate(b.start) : `${fmtWeekday(b.start)} ${b.start.getDate()}`;
   }
+
+  function title(b: Bucket): string {
+    if (size === 'month') return fmtMonth(b.start, true);
+    return size === 'week' ? `Week of ${fmtShortDate(b.start)}` : `${fmtWeekday(b.start)} ${fmtShortDate(b.start)}`;
+  }
+  /** Labels at either end line up with their column's outer edge so they stay inside the chart. */
+  function tick(i: number): { x: number; anchor: 'start' | 'middle' | 'end' } {
+    const cx = slot * i + slot / 2;
+    if (cx < 28) return { x: Math.max(0, cx - colW / 2), anchor: 'start' };
+    if (cx > width - 28) return { x: Math.min(width, cx + colW / 2), anchor: 'end' };
+    return { x: cx, anchor: 'middle' };
+  }
+
   const hovered = $derived(hover === null ? null : (buckets[hover] ?? null));
+
+  function pick(e: PointerEvent): void {
+    if (!buckets.length) return;
+    touch = e.pointerType === 'touch';
+    const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    hover = Math.max(0, Math.min(buckets.length - 1, Math.floor((e.clientX - rect.left) / slot)));
+  }
+
 </script>
 
 <div class="cols" bind:clientWidth={width} style:height="{height}px">
-  <svg {width} {height} viewBox="0 0 {width} {height}" role="img" aria-label="Time in range by {byWeek ? 'week' : 'day'}">
+  <svg
+    {width}
+    {height}
+    viewBox="0 0 {width} {height}"
+    role="img"
+    aria-label="Time in range by {size}"
+    {@attach chartPointer({ pick, clear: () => (hover = null) })}
+  >
     {#each buckets as b, i (b.start.getTime())}
       {@const cx = slot * i + slot / 2}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <rect
-        class="hit"
-        x={slot * i}
-        y={0}
-        width={slot}
-        {height}
-        onpointerenter={() => (hover = i)}
-        onpointerleave={() => (hover = null)}
-      />
       {#if b.total}
         {#each segs(b) as s (s.key)}
           <rect class="seg {s.key}" x={cx - colW / 2} y={s.y} width={colW} height={Math.max(1, s.h)} rx={Math.min(3, colW / 2)} />
@@ -60,14 +82,23 @@
         <rect class="none" x={cx - colW / 2} y={m.top + innerH - 2} width={colW} height={2} rx={1} />
       {/if}
       {#if i % labelEvery === 0}
-        <text class="tick" x={cx} y={height - 6} text-anchor="middle">{label(b)}</text>
+        {@const t = tick(i)}
+        <text class="tick" x={t.x} y={height - 6} text-anchor={t.anchor}>{label(b, i)}</text>
       {/if}
     {/each}
   </svg>
   {#if hovered}
     {@const i = hover ?? 0}
-    <div class="tip" class:left={slot * i > width * 0.6} style:left="{slot * i + slot / 2}px" style:top="{m.top}px">
-      <div class="tip-title">{byWeek ? `Week of ${fmtShortDate(hovered.start)}` : `${fmtWeekday(hovered.start)} ${fmtShortDate(hovered.start)}`}</div>
+    {@const cx = slot * i + slot / 2}
+    <div
+      class="tip"
+      class:left={cx > width * 0.6 && !touch}
+      class:pinned={touch}
+      bind:clientWidth={tipW}
+      style:left="{touch ? pinnedLeft(cx, tipW, width) : cx}px"
+      style:top="{m.top}px"
+    >
+      <div class="tip-title">{title(hovered)}</div>
       {#if hovered.total}
         <div class="tip-muted">{hovered.total} reading{hovered.total === 1 ? '' : 's'}</div>
         <div class="tip-row"><span class="dot in"></span>{hovered.counts.inRange} in range</div>
@@ -88,15 +119,7 @@
   svg {
     display: block;
     overflow: visible;
-  }
-  .hit {
-    fill: transparent;
-  }
-  /* Drawn over the hit areas, so they must let the pointer through to keep the tooltip open. */
-  .seg,
-  .none,
-  .tick {
-    pointer-events: none;
+    touch-action: pan-y;
   }
   .seg.low {
     fill: var(--low);
@@ -131,6 +154,10 @@
   }
   .tip.left {
     transform: translate(calc(-100% - 14px), 0);
+  }
+  .tip.pinned {
+    max-width: 100%;
+    transform: translateY(calc(-100% - 6px));
   }
   .tip-title {
     font-weight: 600;

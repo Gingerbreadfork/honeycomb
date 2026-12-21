@@ -1,10 +1,10 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte';
   import { formatSigned, formatValue } from '../lib/glucose';
-  import { computeStats, dailyAverages, filterRange, tirBuckets } from '../lib/stats';
+  import { computeStats, dailyAverages, filterRange, rollingMean, tirBuckets } from '../lib/stats';
   import { addDays, fmtDateTime, fmtLongDate, fmtRange } from '../lib/time';
   import ReadingsChart from '../components/charts/ReadingsChart.svelte';
-import DailyAverageChart from '../components/charts/DailyAverageChart.svelte';
+  import DailyAverageChart from '../components/charts/DailyAverageChart.svelte';
   import DayPatternChart from '../components/charts/DayPatternChart.svelte';
   import RangeBar from '../components/charts/RangeBar.svelte';
   import RangeColumns from '../components/charts/RangeColumns.svelte';
@@ -25,9 +25,17 @@ import DailyAverageChart from '../components/charts/DailyAverageChart.svelte';
   const previous = $derived(range.custom || days ? filterRange(app.readings, addDays(from, -spanDays), from) : []);
   const stats = $derived(computeStats(current, targets, unit, spanDays));
   const prev = $derived(computeStats(previous, targets, unit, spanDays));
-  const byWeek = $derived(spanDays > 21);
-  const buckets = $derived(tirBuckets(current, targets, unit, from, to, byWeek));
+  const bucketSize = $derived(spanDays > 270 ? 'month' : spanDays > 21 ? 'week' : 'day');
+  const buckets = $derived(tirBuckets(current, targets, unit, from, to, bucketSize));
   const daily = $derived(dailyAverages(current, from, to));
+  // Day-to-day swings hide the direction of a long period, so the bold line averages more days the longer it is.
+  // Without enough readings for that average the chart keeps the plain daily line.
+  const dailyTrend = $derived.by(() => {
+    const window = spanDays <= 31 ? 0 : spanDays <= 120 ? 7 : spanDays <= 240 ? 14 : 30;
+    if (!window) return null;
+    const values = rollingMean(daily, window);
+    return values.filter((v) => v !== null).length >= 2 ? { window, values } : null;
+  });
 
   const prevLabel = $derived(range.custom ? `vs previous ${spanDays} days` : days ? `vs previous ${days} days` : '');
   const avgDelta = $derived(
@@ -111,8 +119,15 @@ import DailyAverageChart from '../components/charts/DailyAverageChart.svelte';
 
     <section>
       <h3 class="display">Daily average</h3>
-      <p class="muted">Each day's readings averaged into one point. A dotted stretch bridges days with no readings.</p>
-      <DailyAverageChart days={daily} {from} {to} {targets} {unit} height={240} />
+      <p class="muted">
+        {#if dailyTrend}
+          The bold line is the average of the {dailyTrend.window} days around each day. The faint line behind it is each
+          day on its own.
+        {:else}
+          Each day's readings averaged into one point. A dotted stretch bridges days with no readings.
+        {/if}
+      </p>
+      <DailyAverageChart days={daily} {from} {to} {targets} {unit} height={240} trend={dailyTrend} />
     </section>
 
     <section>
@@ -120,13 +135,13 @@ import DailyAverageChart from '../components/charts/DailyAverageChart.svelte';
       <p class="muted">Target {formatValue(targets.low, unit)} to {formatValue(targets.high, unit)} {unit}</p>
       <div class="tir">
         <RangeBar split={stats.tir} counts={stats.tirCounts} />
-        <RangeColumns {buckets} {byWeek} />
+        <RangeColumns {buckets} size={bucketSize} />
       </div>
     </section>
 
     <section>
       <h3 class="display">By time of day</h3>
-      <p class="muted">Every reading from this period placed on one day. A line shows the typical level once there is enough data.</p>
+      <p class="muted">Every reading from this period placed on one day. Once there is enough data, a line shows the typical level and the shaded band the middle half of readings.</p>
       <DayPatternChart readings={current} {targets} {unit} height={250} />
     </section>
   </div>
